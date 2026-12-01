@@ -17,7 +17,7 @@ export default function Observatory({ route }: { route: Extract<Route, { view: "
     navigate({ view: "observatory", slug: route.slug, focus: route.focus }, { replace: true });
   }, [route.slug, route.focus]);
   return (
-    <div className="page full">
+    <div id="cosmos-stage" className="page full" tabIndex={-1}>
       <Stage variant="page" slug={route.slug} focus={route.focus} path={route.path} onRoute={onRoute} onPathClear={onPathClear} />
     </div>
   );

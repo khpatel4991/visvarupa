@@ -42,7 +42,7 @@ export interface PathResult {
 export interface ConceptAppearance {
   text: string; text_id: string; entity: { id: string; label: string; kind: string; url: string }; status: string;
   locus: string | null; verse_label: string | null; verse_url: string | null;
-  verse: { devanagari: string | null; iast: string | null; english: string | null } | null;
+  verse: { devanagari: string | null; anvaya?: string | null; iast: string | null; english: string | null } | null;
   split_note: string | null;
   connections: { statement: string; predicate: string; subject: string; object: string; locus: string | null; verse_url: string | null; review: boolean }[];
 }

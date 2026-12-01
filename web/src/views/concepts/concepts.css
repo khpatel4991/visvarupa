@@ -73,7 +73,11 @@
 .cv-verse { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 1px solid color-mix(in srgb, var(--pk) 55%, transparent); }
 .cv-verse-hd { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .cv-verse-lab { font: 500 11.5px/1.3 var(--f-sans); color: var(--text-3); }
-.cv-dev { margin: 4px 0 0; font-size: 17px; line-height: 1.65; white-space: pre-line; color: var(--text); }
+.cv-shloka, .cv-anvaya { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.cv-sa-label { font-family: var(--f-deva); font-size: 0.78rem; line-height: 1.3; color: var(--gilt); letter-spacing: 0.02em; }
+.cv-dev { margin: 0; font-size: 1.08rem; line-height: 1.65; white-space: pre-line; color: var(--text); }
+.cv-anvaya { padding-top: 6px; border-top: 1px dashed var(--line-2); }
+.cv-anvaya-t { margin: 0; font-size: 0.98rem; line-height: 1.65; color: var(--text-2); overflow-wrap: anywhere; }
 .cv-iast { margin: 0; font-size: 14.5px; line-height: 1.55; white-space: pre-line; color: var(--text-2); }
 .cv-dev, .cv-iast { overflow-wrap: anywhere; }
 .cv-en { margin: 2px 0 0; font: 400 14px/1.55 var(--f-serif); color: var(--text-2); }

@@ -113,7 +113,18 @@ function AppearanceView({ a, pack, canon, verseLines }: { a: Appearance; pack: P
             <LocusBadge locus={a.locus} />
             {a.verse_label ? <span className="cv-verse-lab">{a.verse_label}</span> : null}
           </div>
-          {a.verse?.devanagari ? <p className="deva cv-dev" lang="sa">{verseLines(a.verse.devanagari)}</p> : null}
+          {a.verse?.devanagari ? (
+            <div className="cv-shloka" lang="sa">
+              <span className="cv-sa-label">श्लोकः</span>
+              <p className="deva cv-dev">{verseLines(a.verse.devanagari)}</p>
+            </div>
+          ) : null}
+          {a.verse?.anvaya ? (
+            <div className="cv-anvaya" lang="sa">
+              <span className="cv-sa-label">अन्वयक्रमः</span>
+              <p className="deva cv-anvaya-t">{a.verse.anvaya}</p>
+            </div>
+          ) : null}
           {a.verse?.iast ? <p className="iast cv-iast" lang="sa-Latn">{verseLines(a.verse.iast)}</p> : null}
           {a.verse?.english ? (
             <p className="cv-en" lang="en">{a.verse.english}
