@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "cdnBase": "/assets/scenes/",
+  "portraits": {
+    "narada": "/assets/figures/narada.jpg"
+  },
+  "anvaya": {
+    "vr-ce:1.2.24": "तं देवं विधिवत् प्रणम्य, पाद्यार्घ्यासनवन्दनैः पूजयामास, एनम् अव्ययम् अनामयं च पृष्ट्वा ॥"
+  },
+  "scenes": {
+    "ramayana:1.1": {
+      "image": "/assets/scenes/ramayana-1-1.jpg",
+      "caption": "Bālakāṇḍa 1.1 · Nārada narrating Rāma’s life to Vālmīki",
+      "speaker": "Nārada",
+      "addressee": "Vālmīki",
+      "setting": "Vālmīki’s Āśrama · Dusk along the Tamasā river"
+    },
+    "ramayana:2.3": {
+      "image": "/assets/scenes/ramayana-2-3.jpg",
+      "caption": "Ayodhyākāṇḍa 2.3 · King Daśaratha addressing the assembly of kings & citizens on Rāma’s consecration",
+      "speaker": "Daśaratha",
+      "addressee": "Assembly of Ayodhyā",
+      "setting": "Ayodhyā Royal Assembly Hall · Eve of Rāma’s Yuvarāja Consecration"
+    }
+  },
+  "packDefaults": {
+    "ramayana": {
+      "image": "/assets/plate-ramayana.webp",
+      "speaker": "Vālmīki",
+      "setting": "Vālmīki Rāmāyaṇa"
+    },
+    "mahabharata": {
+      "image": "/assets/plate-mahabharata.webp",
+      "speaker": "Vaiśampāyana",
+      "addressee": "Janamejaya",
+      "setting": "Mahābhārata · Naimiṣāraṇya & Takṣaśilā"
+    },
+    "bhagavad-gita": {
+      "image": "/assets/plate-gita.webp",
+      "speaker": "Sañjaya",
+      "addressee": "Dhṛtarāṣṭra",
+      "setting": "Kurukṣetra Battlefield"
+    },
+    "vedas": {
+      "image": "/assets/plate-vedas.webp",
+      "speaker": "Ṛṣi",
+      "setting": "Vedic Saṃhitā"
+    },
+    "upanishads": {
+      "image": "/assets/plate-upanishads.webp",
+      "speaker": "Ācārya",
+      "setting": "Upaniṣadic Dialogue"
+    },
+    "kashmiri-shaivism": {
+      "image": "/assets/plate-trika.webp",
+      "speaker": "Abhinavagupta",
+      "setting": "Kashmir Trika Śaivism"
+    },
+    "yoga-sutras": {
+      "image": "/assets/plate-yoga-sutras.webp",
+      "speaker": "Patañjali",
+      "setting": "Pātañjala Yoga Sūtras"
+    },
+    "devi-mahatmya": {
+      "image": "/assets/plate-devi-mahatmya.webp",
+      "speaker": "Mārkaṇḍeya",
+      "setting": "Devī Māhātmya · Medhas Āśrama"
+    },
+    "ashtavakra-gita": {
+      "image": "/assets/plate-ashtavakra.webp",
+      "speaker": "Aṣṭāvakra",
+      "addressee": "Janaka",
+      "setting": "King Janaka’s Court · Mithilā"
+    }
+  }
+}

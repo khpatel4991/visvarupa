@@ -30,6 +30,10 @@ import {
   verseLevelName, verseLines, type BookInfo, type Books, type Crumb, type Highlight, type ManifestX, type SourceRef,
 } from "./common";
 import { dedupeSections } from "./Shelf";
+import { MantraPlate, toDevaNum } from "./MantraPlate";
+import { PhysicalStaggerGrid } from "./PhysicalStaggerGrid";
+import { useSceneContext } from "../../lib/sceneRegistry";
+import { useShlokaWindow, type ShlokaSlot } from "../../lib/shlokaWindow";
 import { anukramani, dedupeSeers, seerTitle, type AnukPart, type Seer } from "./vedic";
 
 export default function Reader({ slug, unit, locus }: { slug: string; unit: string; locus?: string }) {
@@ -190,35 +194,38 @@ function ReaderBody({ pack, books, table, manifest, index, read, locus }: {
   const sections = useMemo(() => dedupeSections(books.sections).filter((s) =>
     s.from.startsWith(`${corpus}:`) && unitInRange(unit, unitOf(s.from), unitOf(s.to))), [books, corpus, unit]);
 
+  // Default featured śloka when viewing a chapter page without ?v= (e.g. /explore/mahabharata/read/3.283)
+  // so the chapter always highlights its opening/lead śloka in MantraPlate.
+  const leadTarget = target ?? verses[0]?.[0] ?? (urow?.[1] ? `${corpus}:${unit}.1` : null);
   // ---- verse focus: scroll to the verse once the page has settled, pulse it (static under reduced motion) ----
-  const [active, setActive] = useState<string | null>(target);
+  const [active, setActive] = useState<string | null>(leadTarget);
   // below 1024 px the speaker lane and "Across the canon" fold into two accordion pills above the text
   const [companion, setCompanion] = useState<"lane" | "canon" | null>(null);
   const toggleCompanion = (k: "lane" | "canon") => setCompanion((c) => (c === k ? null : k));
   const [pulse, setPulse] = useState<string | null>(null);
   const cardRef = useRef<HTMLElement>(null);
-  useEffect(() => setActive(target), [target]);
+  useEffect(() => setActive(leadTarget), [leadTarget]);
   const settled = !text.loading && !gloss.loading && !frames.loading;
   useEffect(() => {
     if (!target || !settled) return;
     let t = 0;
     const id = requestAnimationFrame(() => {
-      const row = document.getElementById(`v-${target}`);
-      const el = row ?? cardRef.current;
+      const plate = document.getElementById("verse-mantra-plate") ?? cardRef.current;
+      const row = full ? document.getElementById(`v-${target}`) : null;
+      const el = plate ?? row;
       if (!el) return;
       const smooth = prefersReducedMotion() ? "auto" : "smooth";
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.top > innerHeight * 0.45) {
+        el.scrollIntoView({ block: "start", behavior: smooth });
+      }
       if (row) {
-        row.scrollIntoView({ block: "center", behavior: smooth });
         setPulse(target);
         t = window.setTimeout(() => setPulse(null), 3600);
-      } else {
-        // no row on the page (e.g. an epic chapter read through its gloss): the card is the landing – bring it into view
-        const r = el.getBoundingClientRect();
-        if (r.top < 0 || r.top > innerHeight * 0.55) el.scrollIntoView({ block: "start", behavior: smooth });
       }
     });
     return () => { cancelAnimationFrame(id); clearTimeout(t); };
-  }, [target, settled]);
+  }, [target, settled, full]);
 
   const jump = (l: string) => {
     const el = document.getElementById(`v-${normLocus(l)}`);
@@ -267,6 +274,67 @@ function ReaderBody({ pack, books, table, manifest, index, read, locus }: {
       : g.sarga && g.aligned?.[corpus] && books.corpus ? [[books.corpus, g.sarga]] : [];
     for (const [c, u] of pairs) if (owns(c) && !seen.has(`${c}:${u}`)) { seen.add(`${c}:${u}`); alsoIn.push([c, u]); }
   }
+  // When reading a vulgate Rāmāyaṇa sarga without bundled Sanskrit, also load its aligned Baroda CE Sanskrit shard;
+  // or when viewing a verse with a PARALLEL bridge to a redistributable pack (e.g. mbh:6.31.15 ↔ bg:9.15),
+  // load that parallel pack's Sanskrit shard so MantraPlate renders the full Devanāgarī śloka + अन्वयक्रमः.
+  const activeFocus = active ?? leadTarget;
+  const ceMatch = !full ? alsoIn.find(([c]) => c === "vr-ce") : undefined;
+  const parMatch = useMemo<{ slug: string; corpus: string; unit: string; locus: string } | null>(() => {
+    if (full || ceMatch || !activeFocus) return null;
+    const par = pars.byVerse.get(activeFocus)?.find((x) => x.p === "PARALLEL");
+    if (!par) return null;
+    const pCorpus = par.other.split(":")[0];
+    const pPack = index.packs.find((p) => p.has_passages && p.corpora.some((c) => c.id === pCorpus));
+    if (!pPack) return null;
+    return { slug: pPack.slug, corpus: pCorpus, unit: unitOf(par.other), locus: par.other };
+  }, [full, ceMatch, activeFocus, pars.byVerse, index.packs]);
+
+  const extShardKey = ceMatch
+    ? `text|${slug}|${ceMatch[0]}|${ceMatch[1]}`
+    : parMatch
+      ? `text|${parMatch.slug}|${parMatch.corpus}|${parMatch.unit}`
+      : null;
+  const extText = useLoad(extShardKey, () => {
+    if (ceMatch) return loadText(slug, ceMatch[0], ceMatch[1]).catch(() => null);
+    if (parMatch) return loadText(parMatch.slug, parMatch.corpus, parMatch.unit).catch(() => null);
+    return Promise.resolve(null);
+  });
+
+  const alignedPassage = useMemo<Passage | undefined>(() => {
+    if (!activeFocus || !extText.data) return undefined;
+    if (parMatch) {
+      const hit = extText.data[parMatch.locus];
+      if (hit?.dev || hit?.sa) return hit;
+    }
+    if (ceMatch) {
+      const vNo = activeFocus.split(".").pop() ?? "";
+      const direct = extText.data[`${ceMatch[0]}:${ceMatch[1]}.${vNo}`];
+      if (direct?.dev || direct?.sa) return direct;
+      const entries = Object.entries(extText.data).sort((a, b) => cmp(sortKey(a[0]), sortKey(b[0])));
+      if (!entries.length) return undefined;
+      const num = Number(vNo);
+      if (!Number.isFinite(num)) return entries[0][1];
+      const idx = Math.max(0, Math.min(entries.length - 1, num - 1));
+      return entries[idx]?.[1];
+    }
+    return undefined;
+  }, [activeFocus, ceMatch, parMatch, extText.data]);
+
+  const extTuple = useMemo<[string, string] | undefined>(
+    () => (ceMatch ? ceMatch : parMatch ? [parMatch.corpus, parMatch.unit] : undefined),
+    [ceMatch?.[0], ceMatch?.[1], parMatch?.corpus, parMatch?.unit], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const { slots: windowSlots, centerIdx, cachedCount } = useShlokaWindow(
+    slug,
+    books,
+    corpus,
+    unit,
+    activeFocus,
+    text.data,
+    extText.data,
+    extTuple,
+  );
 
   // a hand-made or stale link whose ?v= verse is real but whose unit path is not (…/read/1?v=ks:ph.1): open the
   // verse's own unit instead (replace, so Back skips the wrong address)
@@ -297,14 +365,30 @@ function ReaderBody({ pack, books, table, manifest, index, read, locus }: {
     <div className="page ex" style={pkStyle(slug)}>
       <ExBar crumbs={crumbs} level="Reader" />
 
+      {leadTarget ? (
+        <VerseFocus cardRef={cardRef} pack={pack} table={table} manifest={manifest} corpus={corpus} unit={unit} shown={shown}
+          target={leadTarget} explicit={!!target} levels={levels} unitLvl={unitLvl} unitName={urow?.[2] ?? null} bookName={book?.name ?? null}
+          sectionName={sections[0] ? cleanSection(sections[0].name) : null}
+          count={urow?.[1] ?? null} passage={text.data?.[leadTarget]} alignedPassage={alignedPassage} textLoading={text.loading}
+          frame={segs.find((s) => inSeg(leadTarget, s)) ?? null} gloss={glossList} glossLoading={gloss.loading}
+          chains={chains.data?.chains ?? []} hl={hl} parallels={pars.byVerse.get(leadTarget)?.map((x) => x.other)}
+          windowSlots={windowSlots} centerIdx={centerIdx} cachedCount={cachedCount}
+          onSlideLocal={setActive}
+          onClear={() => navigate(unitRoute(slug, books, corpus, unit), { replace: true })} />
+      ) : null}
+
       <header className="ex-readhead">
-        <div className="stack" style={{ gap: 12 }}>
+        <div className="stack" style={{ gap: 10 }}>
           <div className="eyebrow">
+            {pack.title.sa ? <><span lang="sa" className="ex-head-sa">{pack.title.sa}</span>{" · "}</> : null}
             {eyebrow}{" · "}<span className="mono ex-addr">{corpus}:{unit}</span>
           </div>
-          <h1 className="display-1">{title}</h1>
+          <h1 className="display-1">
+            {title}
+            <span className="ex-title-deva" lang="sa"> · {toDevaNum(unit)}</span>
+          </h1>
           <div className="row">
-            {verseCount ? <span className="ex-stat"><span className="num">{fmt(verseCount)}</span> {verseLevelName(levels, verseCount !== 1).toLowerCase()}</span> : null}
+            {verseCount ? <span className="ex-stat"><span className="num">{fmt(verseCount)}</span> {verseLevelName(levels, verseCount !== 1).toLowerCase()} · <span lang="sa">{toDevaNum(String(verseCount))} श्लोकाः</span></span> : null}
             {sections.map((s) => (
               <Pill key={s.name + s.from} kind={s.kind === "embedded-text" ? "bridge" : undefined}>
                 {cleanSection(s.name)} · {s.kind === "embedded-text" ? "embedded text" : s.kind}
@@ -356,14 +440,6 @@ function ReaderBody({ pack, books, table, manifest, index, read, locus }: {
 
         <div className="ex-text">
           {hasLayers ? <LayerToggle avail={avail} shown={shown} onToggle={(k) => setChosen(toggled(chosen, avail, k))} /> : null}
-          {target ? (
-            <VerseFocus cardRef={cardRef} pack={pack} table={table} manifest={manifest} corpus={corpus} unit={unit} shown={shown}
-              target={target} levels={levels} unitLvl={unitLvl} unitName={urow?.[2] ?? null} bookName={book?.name ?? null}
-              count={urow?.[1] ?? null} passage={text.data?.[target]} textLoading={text.loading}
-              frame={segs.find((s) => inSeg(target, s)) ?? null} gloss={glossList} glossLoading={gloss.loading}
-              chains={chains.data?.chains ?? []} hl={hl} parallels={pars.byVerse.get(target)?.map((x) => x.other)}
-              onClear={() => navigate(unitRoute(slug, books, corpus, unit), { replace: true })} />
-          ) : null}
 
           {full ? (
             <>
@@ -404,7 +480,7 @@ function ReaderBody({ pack, books, table, manifest, index, read, locus }: {
                 matching vulgate sarga, aligned by sarga through the verse concordance, not verse by verse.
               </p>
             ) : null}
-            {glossList.map((g, i) => <Gloss key={g.ref + g.src} g={g} id={`gloss-${i}`} sources={manifest.sources} via={corpus !== books.corpus} />)}
+            {glossList.map((g, i) => <Gloss key={g.ref + g.src} g={g} id={`gloss-${i}`} slug={slug} unit={unit} sources={manifest.sources} via={corpus !== books.corpus} />)}
             </>
           ) : (
             <>
@@ -419,24 +495,28 @@ function ReaderBody({ pack, books, table, manifest, index, read, locus }: {
               {alsoIn.length ? <AlsoIn slug={slug} books={books} pack={pack} items={alsoIn} sanskrit /> : null}
               {glossList.length && verses.length ? <JumpPills items={[["gloss-0", "English chapter text", "↑"], ["ex-linked", "Cited verses", "↓"]]} /> : null}
               {gloss.loading ? <Loading h={360} label="Loading the public-domain gloss…" /> : null}
-              {glossList.map((g, i) => <Gloss key={g.ref + g.src} g={g} id={`gloss-${i}`} sources={manifest.sources} />)}
+              {glossList.map((g, i) => <Gloss key={g.ref + g.src} g={g} id={`gloss-${i}`} slug={slug} unit={unit} sources={manifest.sources} />)}
               {text.loading ? <Loading h={120} /> : null}
               {verses.length ? (
-                <section className="ex-linked" id="ex-linked">
-                  <div className="eyebrow ex-linked-hd">{verseLevelName(levels, true)} linked in the graph · {verses.length}</div>
-                  {verses.map(([l, v]) => {
-                    const anuk = v.en ? null : anukramani(v.links, table);
-                    return (
-                      <div key={l} id={`v-${l}`} className={`ex-vrow${active === l ? " on" : ""}${pulse === l ? " ex-pulse" : ""}${hl.has(l) ? " hl" : ""}`}>
-                        <LocusBadge locus={l} />
-                        <div className="ex-vrow-body">
-                          {anuk ? <AnukLine parts={anuk} /> : null}
-                          <Links slug={slug} links={v.links} table={table} hl={hl} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </section>
+                <PhysicalStaggerGrid
+                  slug={slug}
+                  verses={verses}
+                  table={table}
+                  active={active}
+                  pulse={pulse}
+                  hl={hl}
+                  heading={`${verseLevelName(levels, true)} linked in the graph · ${verses.length}`}
+                  onSelect={(l) => {
+                    setActive(l);
+                    navigate(readRoute(slug, l));
+                    requestAnimationFrame(() => {
+                      document.getElementById("verse-mantra-plate")?.scrollIntoView({
+                        behavior: prefersReducedMotion() ? "auto" : "smooth",
+                        block: "start",
+                      });
+                    });
+                  }}
+                />
               ) : null}
               {!text.loading && !gloss.loading && !verses.length && !glossList.length ? (
                 <VerseIndex slug={slug} corpus={corpus} unit={unit} count={urow?.[1] ?? 0} active={active} pulse={pulse}
@@ -534,14 +614,16 @@ const LEDGER: [string, string][] = [
 ];
 const LEDGER_P = new Map(LEDGER);
 
-function VerseFocus({ cardRef, pack, table, manifest, corpus, unit, target, levels, unitLvl, unitName, bookName, count,
-  passage, textLoading, frame, gloss, glossLoading, chains, hl, onClear, parallels, shown }: {
+function VerseFocus({ cardRef, pack, table, manifest, corpus, unit, target, explicit = true, levels, unitLvl, unitName, bookName, sectionName, count,
+  passage, alignedPassage, textLoading, frame, gloss, glossLoading, chains, hl, onClear, parallels, shown, windowSlots, centerIdx, cachedCount, onSlideLocal }: {
   cardRef: RefObject<HTMLElement | null>; pack: PackIndexEntry; table: EntityTable; manifest: ManifestX; shown: Layers;
-  corpus: string; unit: string; target: string; levels: string[]; unitLvl: string; unitName: string | null; bookName: string | null;
-  count: number | null; passage?: Passage; textLoading: boolean; frame: Seg | null; gloss: GlossSection[]; glossLoading: boolean;
+  corpus: string; unit: string; target: string; explicit?: boolean; levels: string[]; unitLvl: string; unitName: string | null; bookName: string | null;
+  sectionName?: string | null;
+  count: number | null; passage?: Passage; alignedPassage?: Passage; textLoading: boolean; frame: Seg | null; gloss: GlossSection[]; glossLoading: boolean;
   chains: Chain[]; hl: Highlight; onClear: () => void;
   /** loci of this verse's parallels in other Sacred Texts (the card's bridge line) */
   parallels?: string[];
+  windowSlots?: ShlokaSlot[]; centerIdx?: number; cachedCount?: number; onSlideLocal?: (locus: string) => void;
 }) {
   const slug = pack.slug;
   const last = target.split(".").pop() ?? "";
@@ -616,39 +698,69 @@ function VerseFocus({ cardRef, pack, table, manifest, corpus, unit, target, leve
     };
   };
 
+  const effectivePassage = useMemo<Passage | undefined>(() => {
+    if (passage?.dev || passage?.sa) return passage;
+    if (!alignedPassage) return passage;
+    return { ...(passage ?? {}), dev: alignedPassage.dev, sa: alignedPassage.sa, en: passage?.en ?? alignedPassage.en };
+  }, [passage, alignedPassage]);
+  const scene = useSceneContext(slug, unit, target, {
+    frameSpeaker: frame?.speaker,
+    frameAddressee: frame?.addressee,
+    passageSpeaker: speaker,
+    sectionName,
+    unitWords,
+    packTitle: pack.title.en ?? slug,
+  });
+  const fallbackQuote = chainHits.find((h) => h.l.quote)?.l.quote ?? null;
+  const shareSlot = <ShareActions what="verse" spec={card} url={canonicalUrl(readRoute(slug, target))} />;
+  const navSlot = (
+    <nav className="ex-vfocus-nav" aria-label="Verse navigation">
+      {prevL ? (
+        <a className="btn icon" href={href(readRoute(slug, prevL))} title={`Previous ${vLvl.toLowerCase()} · ${prevL}`} aria-label={`Previous ${vLvl.toLowerCase()}`}>←</a>
+      ) : (
+        <button type="button" className="btn icon" disabled aria-label={`No previous ${vLvl.toLowerCase()}`}>←</button>
+      )}
+      {nextL ? (
+        <a className="btn icon" href={href(readRoute(slug, nextL))} title={`Next ${vLvl.toLowerCase()} · ${nextL}`} aria-label={`Next ${vLvl.toLowerCase()}`}>→</a>
+      ) : (
+        <button type="button" className="btn icon" disabled aria-label={`No next ${vLvl.toLowerCase()}`}>→</button>
+      )}
+      <button
+        type="button"
+        className="btn icon"
+        onClick={onClear}
+        disabled={!explicit}
+        style={explicit ? undefined : { visibility: "hidden", pointerEvents: "none" }}
+        title="Close the verse focus"
+        aria-label="Close the verse focus"
+      >✕</button>
+    </nav>
+  );
+
   return (
     <section ref={cardRef} className="ex-vfocus plate" aria-label={`Cited verse ${target}`}>
-      <header className="ex-vfocus-hd">
-        <div className="ex-vfocus-id">
-          <span className="eyebrow">Cited verse</span>
-          <LocusBadge locus={target} />
-        </div>
-        <span className="ex-vfocus-share"><ShareActions what="verse" spec={card} url={canonicalUrl(readRoute(slug, target))} /></span>
-        <nav className="ex-vfocus-nav" aria-label="Verse navigation">
-          {prevL ? <a className="btn icon" href={href(readRoute(slug, prevL))} title={`Previous ${vLvl.toLowerCase()} · ${prevL}`} aria-label={`Previous ${vLvl.toLowerCase()}`}>←</a> : null}
-          {nextL ? <a className="btn icon" href={href(readRoute(slug, nextL))} title={`Next ${vLvl.toLowerCase()} · ${nextL}`} aria-label={`Next ${vLvl.toLowerCase()}`}>→</a> : null}
-          <button className="btn icon" onClick={onClear} title="Close the verse focus" aria-label="Close the verse focus">✕</button>
-        </nav>
-      </header>
-      <p className="ex-vfocus-pos">
-        <span className="ex-vfocus-n">{vLvl} {n ?? last}</span>
-        {n !== null && count && n <= count ? <span className="muted"> of {fmt(count)}</span> : null}
-        <span className="muted"> · {unitWords}</span>
-      </p>
+      <MantraPlate
+        pack={pack}
+        target={target}
+        unitWords={unitWords}
+        scene={scene}
+        narrator={frame?.narrator}
+        passage={effectivePassage}
+        by={by}
+        fallbackQuote={fallbackQuote}
+        windowSlots={windowSlots}
+        centerIdx={centerIdx}
+        cachedCount={cachedCount}
+        glossList={gloss}
+        onSlideLocal={onSlideLocal}
+        shareSlot={shareSlot}
+        navSlot={navSlot}
+      />
 
       <CrossText locus={target} title="Across the canon" />
 
-      {frame || speaker ? (
-        <div className="ex-vfocus-frame">
-          <span className="eyebrow">Speaker</span>
-          <span className="serif">{frame?.speaker ?? speaker ?? "Narration"}</span>
-          {frame?.addressee ? <><span className="ex-arrow">→</span><span className="serif">{frame.addressee}</span></> : null}
-          {frame?.narrator ? <span className="small muted">within {frame.narrator}’s narration{frame.depth > 1 ? ` (depth ${frame.depth})` : ""}</span> : null}
-        </div>
-      ) : null}
-
-      {hasText || anuk ? (
-        <div className={`ex-vfocus-text${hasText ? "" : " bare"}`}>
+      {!hasText && !alignedPassage && anuk ? (
+        <div className="ex-vfocus-text bare">
           {passage ? <SacredText p={passage} shown={shown} by={by} anuk={anuk} span={spanFocus(passage)} /> : null}
         </div>
       ) : null}
@@ -961,15 +1073,30 @@ function AnukLine({ parts }: { parts: AnukPart[] }) {
   );
 }
 
-function Gloss({ g, id, sources, via }: { g: GlossSection; id: string; sources?: SourceRef[]; via?: boolean }) {
-  const paras = useMemo(() => paragraphs(g.text), [g.text]);
-  // drop cap only on the first body paragraph, and only when it opens with a letter
-  const first = paras.findIndex((p) => !/^\([^()]{1,90}\)$/.test(p));
-  const dropAt = first >= 0 && /^\p{L}/u.test(paras[first]) ? first : -1;
+const STORY_CROP = ["20% 28%", "80% 30%", "30% 62%", "75% 58%"];
+
+function Gloss({ g, id, slug, unit, sources, via }: {
+  g: GlossSection; id: string; slug: string; unit: string; sources?: SourceRef[]; via?: boolean;
+}) {
+  const paras = useMemo(() => paragraphs(g.text).filter((p) => !/^\([^()]{1,90}\)$/.test(p)), [g.text]);
+  const scene = useSceneContext(slug, unit, `${slug}:${unit}`, {
+    unitWords: g.title ?? unit,
+    packTitle: slug,
+  });
+  // Partition chapter prose into at most 4 concise visual storyboard frames (no giant wall of text)
+  const panels = useMemo(() => {
+    if (!paras.length) return [];
+    const maxPanels = Math.min(4, paras.length);
+    const size = Math.ceil(paras.length / maxPanels);
+    const out: string[][] = [];
+    for (let i = 0; i < paras.length; i += size) out.push(paras.slice(i, i + size));
+    return out.slice(0, 4);
+  }, [paras]);
+
   return (
     <section className="ex-gloss" id={id}>
       <div className="ex-gloss-src">
-        <span className="eyebrow">Public-domain English</span>
+        <span className="eyebrow"><span lang="sa">सारः</span> · {panels.length} visual frames</span>
         <span className="small">{SOURCES[g.src] ?? sourceTitle(sources, g.src)}</span>
         <span className="small muted">
           {[g.title, g.upaparvan ? `${g.upaparvan} upaparvan` : null, g.ce?.length ? `aligned to CE ${g.ce.join(", ")}` : null,
@@ -977,10 +1104,38 @@ function Gloss({ g, id, sources, via }: { g: GlossSection; id: string; sources?:
         </span>
         {g.quality === "ocr" ? <Pill kind="review">OCR · uncorrected</Pill> : g.quality ? <Pill>{g.quality}</Pill> : null}
       </div>
-      <div className="ex-prose">
-        {paras.map((p, i) => {
-          if (/^\([^()]{1,90}\)$/.test(p)) return <p key={i} className="ex-prose-hd">{p.slice(1, -1)}</p>;
-          return <p key={i} className={i === dropAt ? "dc" : undefined}>{p}</p>;
+
+      <div className={`ex-story-grid cols-${Math.min(4, Math.max(1, panels.length))}`}>
+        {panels.map((chunk, i) => {
+          const lead = chunk[0] ?? "";
+          const excerpt = lead.length > 210 ? `${lead.slice(0, 207).trimEnd()}…` : lead;
+          return (
+            <article key={i} className="ex-story-card">
+              {scene.image || scene.fallbackImage ? (
+                <div className="ex-story-img-wrap">
+                  <img
+                    src={scene.image ?? scene.fallbackImage!}
+                    alt={`${scene.caption} — part ${i + 1}`}
+                    className="ex-story-img"
+                    style={{ objectPosition: STORY_CROP[i % STORY_CROP.length] }}
+                    loading="lazy"
+                  />
+                  <span className="ex-story-badge">0{i + 1}</span>
+                </div>
+              ) : null}
+              <div className="ex-story-body">
+                <p className="ex-story-excerpt">{excerpt}</p>
+                {chunk.length > 1 || lead.length > 210 ? (
+                  <details className="ex-story-more">
+                    <summary>Read full passage</summary>
+                    <div className="ex-story-full">
+                      {chunk.map((p, k) => <p key={k}>{p}</p>)}
+                    </div>
+                  </details>
+                ) : null}
+              </div>
+            </article>
+          );
         })}
       </div>
     </section>

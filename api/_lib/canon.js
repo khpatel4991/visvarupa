@@ -660,7 +660,7 @@ export class Canon {
       if (at && p.has_passages) {
         const L = parseLocus(at);
         const rec = L ? (await this.packFile(p, `text/${L.corpus}/${L.unit}.json`))?.[at] : null;
-        if (rec && (rec.dev || rec.sa)) verse = { devanagari: rec.dev ?? null, iast: rec.sa ?? null, english: rec.en ?? null };
+        if (rec && (rec.dev || rec.sa)) verse = { devanagari: rec.dev ?? null, anvaya: rec.anvaya ?? null, iast: rec.sa ?? null, english: rec.en ?? null };
       }
       return {
         text: p.title, text_id: p.id, entity: pick(this.entity(g), ["id", "label", "kind", "url"]), status: st,

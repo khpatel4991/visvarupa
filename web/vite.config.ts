@@ -86,6 +86,16 @@ export default defineConfig({
     },
   },
   // the browser imports the MCP server's canon engine (../api/_lib/canon.js): allow exactly that directory, never the
-  // repo root (data/raw holds the © BORI text)
-  server: { port: 5173, fs: { allow: [__dirname, resolve(__dirname, "../api/_lib")] } },
+  // repo root (data/raw holds the © BORI text). Proxy /vagdhenu/* → local Vāgdhenu MLX server (:7860) for live chant audio.
+  server: {
+    port: 5173,
+    fs: { allow: [__dirname, resolve(__dirname, "../api/_lib")] },
+    proxy: {
+      "/vagdhenu": {
+        target: "http://127.0.0.1:7860",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/vagdhenu/, ""),
+      },
+    },
+  },
 });
